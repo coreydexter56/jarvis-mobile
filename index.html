@@ -1,0 +1,809 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Jarvis Mobile</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: radial-gradient(circle at 50% 25%, #0c1b36 0%, #050811 70%);
+      color: #e6f4ff;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      padding: 18px 14px 28px;
+      gap: 12px;
+    }
+    .orb-wrap {
+      position: relative;
+      width: 200px;
+      height: 200px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    canvas#orbCanvas {
+      width: 200px;
+      height: 200px;
+      cursor: pointer;
+      border-radius: 50%;
+    }
+    #flowBadge {
+      font-size: 0.76rem;
+      color: #7ee8fa;
+      background: rgba(15, 36, 68, 0.85);
+      border: 1px solid rgba(107, 231, 255, 0.25);
+      border-radius: 999px;
+      padding: 4px 10px;
+    }
+    #status {
+      font-size: 0.88rem;
+      letter-spacing: 0.2px;
+      color: #8fd8ff;
+      text-align: center;
+      min-height: 1.2em;
+      max-width: 410px;
+      word-break: break-word;
+    }
+    .panel {
+      width: 100%;
+      max-width: 410px;
+      background: rgba(11, 20, 38, 0.88);
+      border: 1px solid rgba(79, 172, 254, 0.25);
+      border-radius: 12px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    .grid-cmds {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+    }
+    input[type="text"], input[type="password"], select {
+      flex: 1;
+      min-width: 0;
+      padding: 9px 11px;
+      border-radius: 8px;
+      border: 1px solid #223b66;
+      background: #070e1c;
+      color: #f0f8ff;
+      font-size: 0.88rem;
+    }
+    button {
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid rgba(107, 231, 255, 0.35);
+      background: linear-gradient(180deg, #1b78ff, #0f4fb8);
+      color: #fff;
+      font-weight: 600;
+      font-size: 0.82rem;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    button.secondary {
+      background: #0d1a30;
+      color: #b8e4ff;
+      border-color: #254270;
+    }
+    button.active {
+      background: #0e7a5f;
+      border-color: #36f2c0;
+    }
+    button.alert {
+      background: #7c2d12;
+      border-color: #fb923c;
+      color: #ffedd5;
+    }
+    .sliders {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      font-size: 0.78rem;
+      color: #9ec8ea;
+    }
+    .sliders label {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .toggles {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      font-size: 0.8rem;
+      color: #b4d8f5;
+    }
+    .toggles label {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+    }
+    details summary {
+      cursor: pointer;
+      font-size: 0.82rem;
+      color: #7cc4fa;
+      user-select: none;
+    }
+    details .inner {
+      margin-top: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .hint {
+      font-size: 0.73rem;
+      color: #7da6c9;
+      line-height: 1.35;
+    }
+  </style>
+</head>
+<body>
+  <div class="orb-wrap">
+    <canvas id="orbCanvas" width="400" height="400" title="Tap orb: Listen / Flow Listen"></canvas>
+  </div>
+  <div id="flowBadge">Flow State: idle</div>
+  <div id="status">Jarvis online. Tap orb or Listen.</div>
+
+  <div class="panel">
+    <div class="row">
+      <input id="msgInput" type="text" value="At your service, sir. Jarvis is online." placeholder="Type, speak, or enter a command..." />
+      <button id="listenBtn" class="secondary" type="button">Listen</button>
+    </div>
+
+    <div class="row">
+      <select id="actionSelect" aria-label="Flow Action" style="max-width: 145px;">
+        <option value="speak">speak</option>
+        <option value="listen">listen</option>
+        <option value="alarm">alarm</option>
+        <option value="idle">idle</option>
+        <option value="volume">volume</option>
+        <option value="flashlight">flashlight</option>
+        <option value="dnd">dnd</option>
+        <option value="wifi">wifi</option>
+        <option value="lock">lock</option>
+        <option value="camera">camera</option>
+        <option value="custom">custom</option>
+      </select>
+      <input id="customActionInput" type="text" placeholder="Custom action name" style="display:none;" />
+      <button id="sendActionBtn" class="secondary" type="button" style="flex:1;">Send to AutoFlow</button>
+    </div>
+
+    <div class="grid-cmds">
+      <button class="alert" data-cmd="alarm" type="button">Alarm</button>
+      <button class="secondary" data-cmd="idle" type="button">Idle</button>
+      <button class="secondary" data-cmd="volume" type="button">Volume</button>
+      <button class="secondary" data-cmd="flashlight" type="button">Torch</button>
+      <button class="secondary" data-cmd="dnd" type="button">DND</button>
+      <button class="secondary" data-cmd="wifi" type="button">Wi-Fi</button>
+      <button class="secondary" data-cmd="lock" type="button">Lock</button>
+      <button class="secondary" data-cmd="camera" type="button">Camera</button>
+    </div>
+
+    <div class="row">
+      <button id="speakBtn" type="button" style="flex:1;">Speak</button>
+      <button id="pollBtn" class="secondary" type="button">Poll Bin</button>
+    </div>
+
+    <div class="toggles">
+      <label><input id="autoPoll" type="checkbox" checked /> Auto-poll JSONBin</label>
+      <label><input id="autoSpeak" type="checkbox" checked /> Auto-speak new bin text</label>
+      <label><input id="autoRouteCmds" type="checkbox" checked /> Parse voice to flow action</label>
+    </div>
+
+    <details open>
+      <summary>Voice & AutoFlow / JSONBin Settings</summary>
+      <div class="inner">
+        <div class="row">
+          <select id="voiceSelect" aria-label="Voice"></select>
+          <button id="jarvisPresetBtn" class="secondary" type="button">Jarvis Tune</button>
+        </div>
+        <div class="sliders">
+          <label>
+            <span>Pitch: <strong id="pitchVal">0.84</strong></span>
+            <input id="pitchRange" type="range" min="0.5" max="1.5" step="0.02" value="0.84" />
+          </label>
+          <label>
+            <span>Rate: <strong id="rateVal">0.96</strong></span>
+            <input id="rateRange" type="range" min="0.6" max="1.5" step="0.02" value="0.96" />
+          </label>
+        </div>
+        <input id="clipUrlInput" type="text" placeholder="Optional PC Jarvis audio URL/file (e.g. jarvis-clip.mp3)" />
+        <input id="binIdInput" type="text" value="6b0897be3957a11c13b514c3" placeholder="JSONBin ID" />
+        <div class="row">
+          <input id="binKeyInput" type="password" placeholder="JSONBin X-Master-Key or X-Access-Key" />
+          <button id="toggleKeyBtn" class="secondary" type="button">Show</button>
+        </div>
+        <button id="saveApplyBtn" type="button">Save & Apply Settings</button>
+        <div class="hint">Syncs <code>action</code> + <code>message</code> with JSONBin for AutoFlow. If browser mic is blocked on local files, tapping <strong>Listen</strong> requests <code>action: "listen"</code> via AutoFlow.</div>
+      </div>
+    </details>
+  </div>
+
+  <script>
+    const DEFAULT_BIN_ID = "6b0897be3957a11c13b514c3";
+    const STORAGE_KEY = "jarvis_mobile_prefs_v5";
+
+    const canvas = document.getElementById("orbCanvas");
+    const ctx = canvas.getContext("2d");
+    const flowBadge = document.getElementById("flowBadge");
+    const statusEl = document.getElementById("status");
+    const msgInput = document.getElementById("msgInput");
+    const listenBtn = document.getElementById("listenBtn");
+    const actionSelect = document.getElementById("actionSelect");
+    const customActionInput = document.getElementById("customActionInput");
+    const sendActionBtn = document.getElementById("sendActionBtn");
+    const speakBtn = document.getElementById("speakBtn");
+    const pollBtn = document.getElementById("pollBtn");
+    const autoPollEl = document.getElementById("autoPoll");
+    const autoSpeakEl = document.getElementById("autoSpeak");
+    const autoRouteCmdsEl = document.getElementById("autoRouteCmds");
+    const voiceSelect = document.getElementById("voiceSelect");
+    const jarvisPresetBtn = document.getElementById("jarvisPresetBtn");
+    const pitchRange = document.getElementById("pitchRange");
+    const rateRange = document.getElementById("rateRange");
+    const pitchVal = document.getElementById("pitchVal");
+    const rateVal = document.getElementById("rateVal");
+    const clipUrlInput = document.getElementById("clipUrlInput");
+    const binIdInput = document.getElementById("binIdInput");
+    const binKeyInput = document.getElementById("binKeyInput");
+    const toggleKeyBtn = document.getElementById("toggleKeyBtn");
+    const saveApplyBtn = document.getElementById("saveApplyBtn");
+
+    let voices = [];
+    let isSpeaking = false;
+    let isListening = false;
+    let flowAction = "idle";
+    let lastBinPayload = "";
+    let animTime = 0;
+    let currentAudio = null;
+
+    function safeText(val, fallback = "") {
+      if (val === null || val === undefined) return fallback;
+      if (typeof val === "string") return val;
+      if (typeof val === "number" || typeof val === "boolean") return String(val);
+      if (typeof val === "object") {
+        if (typeof val.message === "string") return val.message;
+        if (typeof val.text === "string") return val.text;
+        try { return JSON.stringify(val); } catch (_) { return fallback; }
+      }
+      return fallback;
+    }
+
+    function setFlowState(nextAction) {
+      const cleanAction = safeText(nextAction, "idle").trim().toLowerCase() || "idle";
+      flowAction = cleanAction;
+      flowBadge.textContent = `Flow State: ${flowAction}`;
+    }
+
+    function scoreJarvisVoice(v) {
+      const label = `${safeText(v.name)} ${safeText(v.lang)}`.toLowerCase();
+      let score = 0;
+      if (label.includes("en-gb") || label.includes("en_gb") || label.includes("british") || label.includes("uk")) score += 50;
+      if (/daniel|arthur|ryan|george|oliver|thomas|james|charlie|male|guy|andrew|christopher/.test(label)) score += 35;
+      if (/natural|neural|enhanced|premium|wavenet|studio/.test(label)) score += 20;
+      if (label.includes("en-us") || label.includes("en_us")) score += 5;
+      if (/female|zira|samantha|victoria|google uk english female/.test(label)) score -= 25;
+      return score;
+    }
+
+    function getActiveBinId() {
+      const val = safeText(binIdInput.value, "").trim();
+      return val || DEFAULT_BIN_ID;
+    }
+
+    function loadPrefs() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY)
+          || localStorage.getItem("jarvis_mobile_prefs_v4")
+          || localStorage.getItem("jarvis_mobile_prefs_v3")
+          || localStorage.getItem("jarvis_mobile_prefs_v2")
+          || localStorage.getItem("jarvis_mobile_prefs_v1");
+        if (!raw) {
+          binIdInput.value = DEFAULT_BIN_ID;
+          return;
+        }
+        const p = JSON.parse(raw);
+        binIdInput.value = safeText(p.binId, "").trim() || DEFAULT_BIN_ID;
+        if (p.binKey) binKeyInput.value = safeText(p.binKey, "");
+        if (p.clipUrl) clipUrlInput.value = safeText(p.clipUrl, "");
+        if (typeof p.pitch === "number" && !Number.isNaN(p.pitch)) {
+          pitchRange.value = p.pitch;
+          pitchVal.textContent = p.pitch.toFixed(2);
+        }
+        if (typeof p.rate === "number" && !Number.isNaN(p.rate)) {
+          rateRange.value = p.rate;
+          rateVal.textContent = p.rate.toFixed(2);
+        }
+        if (typeof p.autoPoll === "boolean") autoPollEl.checked = p.autoPoll;
+        if (typeof p.autoSpeak === "boolean") autoSpeakEl.checked = p.autoSpeak;
+        if (typeof p.autoRouteCmds === "boolean") autoRouteCmdsEl.checked = p.autoRouteCmds;
+        if (p.voiceURI) voiceSelect.dataset.savedUri = safeText(p.voiceURI, "");
+      } catch (_) {
+        binIdInput.value = DEFAULT_BIN_ID;
+      }
+    }
+
+    function savePrefs() {
+      const normalizedBinId = getActiveBinId();
+      binIdInput.value = normalizedBinId;
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({
+          binId: normalizedBinId,
+          binKey: safeText(binKeyInput.value, "").trim(),
+          clipUrl: safeText(clipUrlInput.value, "").trim(),
+          pitch: parseFloat(pitchRange.value) || 0.84,
+          rate: parseFloat(rateRange.value) || 0.96,
+          autoPoll: Boolean(autoPollEl.checked),
+          autoSpeak: Boolean(autoSpeakEl.checked),
+          autoRouteCmds: Boolean(autoRouteCmdsEl.checked),
+          voiceURI: safeText(voiceSelect.value, "")
+        }));
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+
+    function populateVoices() {
+      if (!("speechSynthesis" in window)) return;
+      voices = window.speechSynthesis.getVoices() || [];
+      if (!voices.length) return;
+      const savedUri = safeText(voiceSelect.dataset.savedUri || voiceSelect.value, "");
+      const ranked = [...voices].sort((a, b) => scoreJarvisVoice(b) - scoreJarvisVoice(a));
+      voiceSelect.innerHTML = "";
+      ranked.forEach((v, idx) => {
+        const opt = document.createElement("option");
+        opt.value = safeText(v.voiceURI, safeText(v.name, String(idx)));
+        opt.textContent = idx === 0 ? `★ ${safeText(v.name)} (${safeText(v.lang)})` : `${safeText(v.name)} (${safeText(v.lang)})`;
+        if (savedUri && opt.value === savedUri) opt.selected = true;
+        else if (!savedUri && idx === 0) opt.selected = true;
+        voiceSelect.appendChild(opt);
+      });
+    }
+
+    function stopSpeech() {
+      if ("speechSynthesis" in window) {
+        try { window.speechSynthesis.cancel(); } catch (_) {}
+      }
+      if (currentAudio) {
+        try { currentAudio.pause(); currentAudio.currentTime = 0; } catch (_) {}
+        currentAudio = null;
+      }
+      isSpeaking = false;
+    }
+
+    function speakWithSynthesis(clean) {
+      if (!("speechSynthesis" in window)) {
+        statusEl.textContent = "Speech synthesis unavailable";
+        return;
+      }
+      const utter = new SpeechSynthesisUtterance(clean);
+      const chosen = voices.find(v => v.voiceURI === voiceSelect.value);
+      if (chosen) utter.voice = chosen;
+      utter.pitch = parseFloat(pitchRange.value) || 0.84;
+      utter.rate = parseFloat(rateRange.value) || 0.96;
+      utter.onstart = () => {
+        isSpeaking = true;
+        statusEl.textContent = "Jarvis speaking...";
+      };
+      utter.onend = () => {
+        isSpeaking = false;
+        statusEl.textContent = isListening ? "Listening..." : "Ready";
+      };
+      utter.onerror = () => {
+        isSpeaking = false;
+        statusEl.textContent = "Ready";
+      };
+      window.speechSynthesis.speak(utter);
+    }
+
+    function speakText(text) {
+      const clean = safeText(text, "").trim();
+      if (!clean) return;
+      stopSpeech();
+
+      const clipUrl = safeText(clipUrlInput.value, "").trim();
+      if (clipUrl) {
+        try {
+          const audio = new Audio(clipUrl);
+          currentAudio = audio;
+          isSpeaking = true;
+          statusEl.textContent = "Playing Jarvis audio clip...";
+          audio.onended = () => {
+            isSpeaking = false;
+            currentAudio = null;
+            statusEl.textContent = "Ready";
+          };
+          audio.onerror = () => {
+            currentAudio = null;
+            speakWithSynthesis(clean);
+          };
+          audio.play().catch(() => {
+            currentAudio = null;
+            speakWithSynthesis(clean);
+          });
+          return;
+        } catch (_) {}
+      }
+
+      speakWithSynthesis(clean);
+    }
+
+    function inferCommandFromPhrase(phrase) {
+      const p = safeText(phrase, "").toLowerCase().trim();
+      if (!p) return "speak";
+      if (/\b(alarm|wake me|timer)\b/.test(p)) return "alarm";
+      if (/\b(idle|standby|stop|quiet|cancel)\b/.test(p)) return "idle";
+      if (/\b(volume|louder|softer|mute|unmute)\b/.test(p)) return "volume";
+      if (/\b(torch|flashlight|light)\b/.test(p)) return "flashlight";
+      if (/\b(dnd|do not disturb|focus)\b/.test(p)) return "dnd";
+      if (/\b(wifi|wi-fi|internet)\b/.test(p)) return "wifi";
+      if (/\b(lock|lock screen|sleep phone)\b/.test(p)) return "lock";
+      if (/\b(camera|photo|picture|selfie)\b/.test(p)) return "camera";
+      return "speak";
+    }
+
+    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    let rec = null;
+    if (SpeechRec) {
+      try {
+        rec = new SpeechRec();
+        rec.lang = "en-GB";
+        rec.interimResults = false;
+        rec.maxAlternatives = 1;
+        rec.onstart = () => {
+          isListening = true;
+          listenBtn.classList.add("active");
+          statusEl.textContent = "Listening...";
+        };
+        rec.onresult = (event) => {
+          const transcript = safeText(event.results?.[0]?.[0]?.transcript, "").trim();
+          if (!transcript) return;
+          msgInput.value = transcript;
+          const cmd = autoRouteCmdsEl.checked ? inferCommandFromPhrase(transcript) : "speak";
+          actionSelect.value = ["speak","listen","alarm","idle","volume","flashlight","dnd","wifi","lock","camera"].includes(cmd) ? cmd : "custom";
+          if (actionSelect.value === "custom") customActionInput.value = cmd;
+          statusEl.textContent = `Heard: "${transcript}" -> ${cmd}`;
+          dispatchFlowAction(cmd, transcript, cmd === "speak");
+        };
+        rec.onerror = (e) => {
+          isListening = false;
+          listenBtn.classList.remove("active");
+          const code = safeText(e?.error, "blocked");
+          statusEl.textContent = `Browser mic ${code} — triggering AutoFlow listen...`;
+          dispatchFlowAction("listen", "Start voice capture");
+        };
+        rec.onend = () => {
+          isListening = false;
+          listenBtn.classList.remove("active");
+          if (!isSpeaking) statusEl.textContent = "Ready";
+        };
+      } catch (_) {
+        rec = null;
+      }
+    }
+
+    function startListening() {
+      if (!rec || window.location.protocol === "file:" || window.location.protocol === "content:") {
+        statusEl.textContent = "Triggering AutoFlow voice capture...";
+        dispatchFlowAction("listen", "Start voice capture");
+        return;
+      }
+      try {
+        stopSpeech();
+        rec.start();
+      } catch (_) {
+        statusEl.textContent = "Triggering AutoFlow voice capture...";
+        dispatchFlowAction("listen", "Start voice capture");
+      }
+    }
+
+    function getBinHeaders() {
+      const headers = { "Content-Type": "application/json" };
+      const key = safeText(binKeyInput.value, "").trim();
+      if (key) {
+        headers["X-Master-Key"] = key;
+        headers["X-Access-Key"] = key;
+      }
+      return headers;
+    }
+
+    function parseRecord(rawData) {
+      const r = (rawData && typeof rawData === "object" && "record" in rawData) ? rawData.record : rawData;
+      if (!r || typeof r !== "object") {
+        return { action: "idle", message: safeText(r, "") };
+      }
+      const action = safeText(r.action ?? r.command ?? r.state, "idle").trim().toLowerCase() || "idle";
+      const message = safeText(r.message ?? r.speak ?? r.text ?? r.status, "").trim();
+      return { action, message };
+    }
+
+    async function applyFlowPayload(action, message, shouldSpeak = false) {
+      setFlowState(action);
+      if (message) msgInput.value = message;
+
+      if (action === "alarm") {
+        statusEl.textContent = `Flow ALARM: ${message || "Alert triggered"}`;
+        if (shouldSpeak) speakText(message || "Alarm triggered.");
+      } else if (action === "idle") {
+        stopSpeech();
+        statusEl.textContent = message ? `Idle: ${message}` : "Standby (idle)";
+      } else if (action === "speak") {
+        statusEl.textContent = message ? `Speak: ${message}` : "Speaking...";
+        if (shouldSpeak && (message || msgInput.value.trim())) {
+          speakText(message || msgInput.value.trim());
+        }
+      } else if (action === "listen") {
+        statusEl.textContent = message ? `AutoFlow listen: ${message}` : "AutoFlow listening...";
+      } else {
+        statusEl.textContent = `Flow [${action}]: ${message || "executed"}`;
+        if (shouldSpeak && message) speakText(message);
+      }
+    }
+
+    async function pollBin(manual = false) {
+      const id = getActiveBinId();
+      if (!id) {
+        if (manual) statusEl.textContent = "Enter a JSONBin ID first";
+        return;
+      }
+      try {
+        const res = await fetch(`https://api.jsonbin.io/v3/b/${encodeURIComponent(id)}/latest`, {
+          headers: getBinHeaders(),
+          cache: "no-store"
+        });
+        if (!res.ok) {
+          statusEl.textContent = `Bin HTTP ${res.status} (check key/bin ID)`;
+          return;
+        }
+        const data = await res.json();
+        const recordObj = (data && typeof data === "object" && "record" in data) ? data.record : data;
+        const serialized = JSON.stringify(recordObj);
+        const parsed = parseRecord(data);
+        setFlowState(parsed.action);
+
+        if (serialized !== lastBinPayload) {
+          const firstLoad = lastBinPayload === "";
+          lastBinPayload = serialized;
+          await applyFlowPayload(parsed.action, parsed.message, !firstLoad && autoSpeakEl.checked);
+        } else if (manual) {
+          statusEl.textContent = `Bin synced [${parsed.action}]: ${parsed.message || "no text"}`;
+        }
+      } catch (_) {
+        statusEl.textContent = "Bin fetch failed (check key/network)";
+      }
+    }
+
+    async function dispatchFlowAction(actionName, customMsg = null, speakNow = null) {
+      savePrefs();
+      const id = getActiveBinId();
+      const chosenAction = safeText(actionName, "speak").trim().toLowerCase() || "speak";
+      const rawMsg = customMsg !== null ? customMsg : msgInput.value;
+      const text = safeText(rawMsg, "").trim() || (
+        chosenAction === "alarm" ? "Jarvis alarm active." :
+        chosenAction === "idle" ? "Standing by." :
+        chosenAction === "listen" ? "Start voice capture" :
+        `Executing ${chosenAction}.`
+      );
+
+      const shouldSpeakNow = speakNow !== null ? speakNow : (chosenAction === "speak");
+      if (shouldSpeakNow) {
+        speakText(text);
+      } else if (chosenAction === "idle") {
+        stopSpeech();
+      }
+
+      if (!id) {
+        setFlowState(chosenAction);
+        statusEl.textContent = `Local state -> ${chosenAction}`;
+        return;
+      }
+
+      try {
+        const payload = {
+          action: chosenAction,
+          command: chosenAction,
+          message: text,
+          source: "jarvis-mobile",
+          updatedAt: new Date().toISOString()
+        };
+        const res = await fetch(`https://api.jsonbin.io/v3/b/${encodeURIComponent(id)}`, {
+          method: "PUT",
+          headers: getBinHeaders(),
+          body: JSON.stringify(payload)
+        });
+        if (res.ok) {
+          lastBinPayload = JSON.stringify(payload);
+          setFlowState(chosenAction);
+          statusEl.textContent = `AutoFlow [${chosenAction}]: "${text}"`;
+        } else {
+          statusEl.textContent = `AutoFlow HTTP ${res.status} (check key/bin ID)`;
+        }
+      } catch (_) {
+        statusEl.textContent = "AutoFlow send failed (check key/network)";
+      }
+    }
+
+    function drawOrb() {
+      animTime += 0.025;
+      const w = canvas.width;
+      const h = canvas.height;
+      const cx = w / 2;
+      const cy = h / 2;
+
+      ctx.clearRect(0, 0, w, h);
+
+      const isAlarm = flowAction === "alarm";
+      const activity = isSpeaking
+        ? (1 + 0.15 * Math.sin(animTime * 8))
+        : (isListening
+          ? (1 + 0.09 * Math.sin(animTime * 5))
+          : (isAlarm ? (1 + 0.07 * Math.sin(animTime * 7)) : (1 + 0.025 * Math.sin(animTime * 2))));
+      const baseR = 84 * activity;
+
+      const glow = ctx.createRadialGradient(cx, cy, baseR * 0.3, cx, cy, baseR * 1.9);
+      if (isListening) {
+        glow.addColorStop(0, "rgba(54, 242, 192, 0.45)");
+        glow.addColorStop(0.55, "rgba(16, 185, 129, 0.14)");
+        glow.addColorStop(1, "rgba(5, 8, 17, 0)");
+      } else if (isAlarm) {
+        glow.addColorStop(0, "rgba(251, 146, 60, 0.50)");
+        glow.addColorStop(0.55, "rgba(234, 88, 12, 0.18)");
+        glow.addColorStop(1, "rgba(5, 8, 17, 0)");
+      } else {
+        glow.addColorStop(0, "rgba(92, 225, 255, 0.45)");
+        glow.addColorStop(0.55, "rgba(22, 119, 255, 0.16)");
+        glow.addColorStop(1, "rgba(5, 8, 17, 0)");
+      }
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(cx, cy, baseR * 1.9, 0, Math.PI * 2);
+      ctx.fill();
+
+      const core = ctx.createRadialGradient(cx - baseR * 0.32, cy - baseR * 0.32, baseR * 0.08, cx, cy, baseR);
+      if (isListening) {
+        core.addColorStop(0, "#b8ffea");
+        core.addColorStop(0.45, "#10b981");
+        core.addColorStop(1, "#062c24");
+      } else if (isAlarm) {
+        core.addColorStop(0, "#ffedd5");
+        core.addColorStop(0.48, "#ea580c");
+        core.addColorStop(1, "#3b1106");
+      } else {
+        core.addColorStop(0, "#b5f3ff");
+        core.addColorStop(0.48, "#1677ff");
+        core.addColorStop(1, "#061636");
+      }
+      ctx.fillStyle = core;
+      ctx.beginPath();
+      ctx.arc(cx, cy, baseR, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(animTime * 0.9);
+      ctx.strokeStyle = isListening ? "rgba(110, 255, 214, 0.75)" : (isAlarm ? "rgba(253, 186, 116, 0.85)" : "rgba(138, 232, 255, 0.72)");
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, baseR + 20, 0.2, Math.PI * 1.15);
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(-animTime * 1.35);
+      ctx.strokeStyle = isAlarm ? "rgba(251, 146, 60, 0.65)" : "rgba(79, 172, 254, 0.55)";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([12, 10]);
+      ctx.beginPath();
+      ctx.arc(0, 0, baseR + 34, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+
+      requestAnimationFrame(drawOrb);
+    }
+
+    canvas.addEventListener("click", () => {
+      if (isListening && rec) {
+        try { rec.stop(); } catch (_) {}
+      } else {
+        startListening();
+      }
+    });
+    listenBtn.addEventListener("click", startListening);
+
+    actionSelect.addEventListener("change", () => {
+      customActionInput.style.display = actionSelect.value === "custom" ? "block" : "none";
+    });
+
+    sendActionBtn.addEventListener("click", () => {
+      const act = actionSelect.value === "custom"
+        ? (safeText(customActionInput.value, "").trim() || "speak")
+        : actionSelect.value;
+      dispatchFlowAction(act, msgInput.value, act === "speak");
+    });
+
+    document.querySelectorAll("[data-cmd]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const cmd = safeText(btn.getAttribute("data-cmd"), "speak");
+        dispatchFlowAction(cmd, msgInput.value, false);
+      });
+    });
+
+    speakBtn.addEventListener("click", () => {
+      const greeting = safeText(msgInput.value, "").trim() || "At your service, sir. Jarvis is online.";
+      dispatchFlowAction("speak", greeting, true);
+    });
+
+    pollBtn.addEventListener("click", () => {
+      savePrefs();
+      pollBin(true);
+    });
+
+    jarvisPresetBtn.addEventListener("click", () => {
+      pitchRange.value = "0.84";
+      rateRange.value = "0.96";
+      pitchVal.textContent = "0.84";
+      rateVal.textContent = "0.96";
+      savePrefs();
+      speakText("At your service, sir. Jarvis voice profile calibrated.");
+    });
+
+    toggleKeyBtn.addEventListener("click", () => {
+      const isPwd = binKeyInput.type === "password";
+      binKeyInput.type = isPwd ? "text" : "password";
+      toggleKeyBtn.textContent = isPwd ? "Hide" : "Show";
+    });
+
+    saveApplyBtn.addEventListener("click", async () => {
+      const ok = savePrefs();
+      lastBinPayload = "";
+      statusEl.textContent = ok ? "Settings saved — syncing bin..." : "Could not save settings";
+      await pollBin(true);
+    });
+
+    pitchRange.addEventListener("input", () => {
+      pitchVal.textContent = (parseFloat(pitchRange.value) || 0.84).toFixed(2);
+      savePrefs();
+    });
+    rateRange.addEventListener("input", () => {
+      rateVal.textContent = (parseFloat(rateRange.value) || 0.96).toFixed(2);
+      savePrefs();
+    });
+    voiceSelect.addEventListener("change", savePrefs);
+    clipUrlInput.addEventListener("change", savePrefs);
+    binIdInput.addEventListener("change", savePrefs);
+    binKeyInput.addEventListener("change", savePrefs);
+    autoPollEl.addEventListener("change", savePrefs);
+    autoSpeakEl.addEventListener("change", savePrefs);
+    autoRouteCmdsEl.addEventListener("change", savePrefs);
+
+    if ("speechSynthesis" in window) {
+      populateVoices();
+      window.speechSynthesis.onvoiceschanged = populateVoices;
+    }
+
+    loadPrefs();
+    drawOrb();
+    pollBin(false);
+
+    setInterval(() => {
+      if (autoPollEl.checked) pollBin(false);
+    }, 4000);
+  </script>
+</body>
+</html>
