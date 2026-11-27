@@ -47,12 +47,12 @@
       color: #8fd8ff;
       text-align: center;
       min-height: 1.4em;
-      max-width: 410px;
+      max-width: 420px;
       word-break: break-word;
     }
     .panel {
       width: 100%;
-      max-width: 410px;
+      max-width: 420px;
       background: rgba(11, 20, 38, 0.88);
       border: 1px solid rgba(79, 172, 254, 0.25);
       border-radius: 12px;
@@ -108,6 +108,17 @@
       border-color: #fb923c;
       color: #ffedd5;
     }
+    .brief-box {
+      background: #071021;
+      border: 1px solid #1d355e;
+      border-radius: 8px;
+      padding: 9px 10px;
+      font-size: 0.8rem;
+      line-height: 1.4;
+      color: #cfeaff;
+      max-height: 140px;
+      overflow-y: auto;
+    }
     .sliders {
       display: grid;
       grid-template-columns: 1fr 1fr;
@@ -154,16 +165,24 @@
 </head>
 <body>
   <div class="orb-wrap">
-    <canvas id="orbCanvas" width="400" height="400" title="Tap orb: Listen / Flow Listen"></canvas>
+    <canvas id="orbCanvas" width="400" height="400" title="Tap orb: Listen / Stop"></canvas>
   </div>
   <div id="flowBadge">Flow State: idle</div>
-  <div id="status">Jarvis online. Tap orb or Listen.</div>
+  <div id="status">Jarvis online. Ask for weather, news, or a question.</div>
 
   <div class="panel">
     <div class="row">
-      <input id="msgInput" type="text" value="At your service, sir. Jarvis is online." placeholder="Type, speak, or enter a command..." />
+      <input id="msgInput" type="text" value="What's the weather and top news?" placeholder="Ask a question or enter a command..." />
       <button id="listenBtn" class="secondary" type="button">Listen</button>
     </div>
+
+    <div class="row">
+      <button id="askBtn" type="button" style="flex:1;">Ask / Answer</button>
+      <button id="weatherBtn" class="secondary" type="button">Weather</button>
+      <button id="newsBtn" class="secondary" type="button">News</button>
+    </div>
+
+    <div id="briefBox" class="brief-box">Ready for live weather, news, and answers.</div>
 
     <div class="row">
       <select id="actionSelect" aria-label="Flow Action" style="max-width: 145px;">
@@ -195,7 +214,7 @@
     </div>
 
     <div class="row">
-      <button id="speakBtn" type="button" style="flex:1;">Speak</button>
+      <button id="speakBtn" class="secondary" type="button" style="flex:1;">Speak Box</button>
       <button id="pollBtn" class="secondary" type="button">Poll Bin</button>
     </div>
 
@@ -203,11 +222,12 @@
       <label><input id="autoPoll" type="checkbox" checked /> Auto-poll JSONBin</label>
       <label><input id="autoSpeak" type="checkbox" checked /> Auto-speak new bin text</label>
       <label><input id="autoRouteCmds" type="checkbox" checked /> Parse voice to flow action</label>
+      <label><input id="repeatVoice" type="checkbox" /> Repeat my voice (echo)</label>
       <label><input id="bgKeepListen" type="checkbox" checked /> Keep listening across app switches</label>
     </div>
 
     <details open>
-      <summary>Voice & AutoFlow / JSONBin Settings</summary>
+      <summary>Voice, Location & AutoFlow / JSONBin Settings</summary>
       <div class="inner">
         <div class="row">
           <select id="voiceSelect" aria-label="Voice"></select>
@@ -223,6 +243,7 @@
             <input id="rateRange" type="range" min="0.6" max="1.5" step="0.02" value="0.96" />
           </label>
         </div>
+        <input id="locationInput" type="text" value="Shanklin, UK" placeholder="City for weather (e.g. Shanklin, UK)" />
         <input id="clipUrlInput" type="text" placeholder="Optional PC Jarvis audio URL/file (e.g. jarvis-clip.mp3)" />
         <input id="binIdInput" type="text" value="6b0897be3957a11c13b514c3" placeholder="JSONBin ID" />
         <div class="row">
@@ -230,20 +251,25 @@
           <button id="toggleKeyBtn" class="secondary" type="button">Show</button>
         </div>
         <button id="saveApplyBtn" type="button">Save & Apply Settings</button>
-        <div class="hint">Interrupts speech immediately when you speak, tap a command, or send to AutoFlow. Keeps listening active and signals AutoFlow (<code>action: "listen"</code>) if switching apps pauses browser mic.</div>
+        <div class="hint">Answers questions, fetches live weather & news when asked, never echoes your speech unless <strong>Repeat my voice (echo)</strong> is checked, and stops speaking immediately on interruption.</div>
       </div>
     </details>
   </div>
 
   <script>
     const DEFAULT_BIN_ID = "6b0897be3957a11c13b514c3";
-    const STORAGE_KEY = "jarvis_mobile_prefs_v7";
+    const DEFAULT_LOCATION = "Shanklin, UK";
+    const STORAGE_KEY = "jarvis_mobile_prefs_v9";
 
     const canvas = document.getElementById("orbCanvas");
     const ctx = canvas.getContext("2d");
     const flowBadge = document.getElementById("flowBadge");
     const statusEl = document.getElementById("status");
     const msgInput = document.getElementById("msgInput");
+    const briefBox = document.getElementById("briefBox");
+    const askBtn = document.getElementById("askBtn");
+    const weatherBtn = document.getElementById("weatherBtn");
+    const newsBtn = document.getElementById("newsBtn");
     const listenBtn = document.getElementById("listenBtn");
     const actionSelect = document.getElementById("actionSelect");
     const customActionInput = document.getElementById("customActionInput");
@@ -253,6 +279,7 @@
     const autoPollEl = document.getElementById("autoPoll");
     const autoSpeakEl = document.getElementById("autoSpeak");
     const autoRouteCmdsEl = document.getElementById("autoRouteCmds");
+    const repeatVoiceEl = document.getElementById("repeatVoice");
     const bgKeepListenEl = document.getElementById("bgKeepListen");
     const voiceSelect = document.getElementById("voiceSelect");
     const jarvisPresetBtn = document.getElementById("jarvisPresetBtn");
@@ -260,6 +287,7 @@
     const rateRange = document.getElementById("rateRange");
     const pitchVal = document.getElementById("pitchVal");
     const rateVal = document.getElementById("rateVal");
+    const locationInput = document.getElementById("locationInput");
     const clipUrlInput = document.getElementById("clipUrlInput");
     const binIdInput = document.getElementById("binIdInput");
     const binKeyInput = document.getElementById("binKeyInput");
@@ -272,6 +300,10 @@
     let wantContinuousListen = false;
     let flowAction = "idle";
     let lastBinPayload = "";
+    let lastSpokenText = "";
+    let lastSpokenAt = 0;
+    let lastProcessedTranscript = "";
+    let lastProcessedAt = 0;
     let animTime = 0;
     let currentAudio = null;
     let savingInProgress = false;
@@ -291,6 +323,10 @@
 
     function setStatus(msg) {
       statusEl.textContent = safeText(msg, "Ready");
+    }
+
+    function setBrief(msg) {
+      briefBox.textContent = safeText(msg, "");
     }
 
     function setFlowState(nextAction) {
@@ -318,6 +354,8 @@
     function loadPrefs() {
       try {
         const raw = localStorage.getItem(STORAGE_KEY)
+          || localStorage.getItem("jarvis_mobile_prefs_v8")
+          || localStorage.getItem("jarvis_mobile_prefs_v7")
           || localStorage.getItem("jarvis_mobile_prefs_v6")
           || localStorage.getItem("jarvis_mobile_prefs_v5")
           || localStorage.getItem("jarvis_mobile_prefs_v4")
@@ -326,10 +364,12 @@
           || localStorage.getItem("jarvis_mobile_prefs_v1");
         if (!raw) {
           binIdInput.value = DEFAULT_BIN_ID;
+          locationInput.value = DEFAULT_LOCATION;
           return;
         }
         const p = JSON.parse(raw);
         binIdInput.value = safeText(p.binId, "").trim() || DEFAULT_BIN_ID;
+        locationInput.value = safeText(p.location, "").trim() || DEFAULT_LOCATION;
         if (p.binKey) binKeyInput.value = safeText(p.binKey, "").trim();
         if (p.clipUrl) clipUrlInput.value = safeText(p.clipUrl, "").trim();
         if (typeof p.pitch === "number" && !Number.isNaN(p.pitch)) {
@@ -343,28 +383,34 @@
         if (typeof p.autoPoll === "boolean") autoPollEl.checked = p.autoPoll;
         if (typeof p.autoSpeak === "boolean") autoSpeakEl.checked = p.autoSpeak;
         if (typeof p.autoRouteCmds === "boolean") autoRouteCmdsEl.checked = p.autoRouteCmds;
+        if (typeof p.repeatVoice === "boolean") repeatVoiceEl.checked = p.repeatVoice;
         if (typeof p.bgKeepListen === "boolean") bgKeepListenEl.checked = p.bgKeepListen;
         if (p.voiceURI) voiceSelect.dataset.savedUri = safeText(p.voiceURI, "");
       } catch (_) {
         binIdInput.value = DEFAULT_BIN_ID;
+        locationInput.value = DEFAULT_LOCATION;
       }
     }
 
     function savePrefs() {
       const normalizedBinId = getActiveBinId();
       binIdInput.value = normalizedBinId;
+      const normalizedLoc = safeText(locationInput.value, "").trim() || DEFAULT_LOCATION;
+      locationInput.value = normalizedLoc;
       const trimmedKey = safeText(binKeyInput.value, "").trim();
       binKeyInput.value = trimmedKey;
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify({
           binId: normalizedBinId,
           binKey: trimmedKey,
+          location: normalizedLoc,
           clipUrl: safeText(clipUrlInput.value, "").trim(),
           pitch: parseFloat(pitchRange.value) || 0.84,
           rate: parseFloat(rateRange.value) || 0.96,
           autoPoll: Boolean(autoPollEl.checked),
           autoSpeak: Boolean(autoSpeakEl.checked),
           autoRouteCmds: Boolean(autoRouteCmdsEl.checked),
+          repeatVoice: Boolean(repeatVoiceEl.checked),
           bgKeepListen: Boolean(bgKeepListenEl.checked),
           voiceURI: safeText(voiceSelect.value, "")
         }));
@@ -417,14 +463,18 @@
       utter.rate = parseFloat(rateRange.value) || 0.96;
       utter.onstart = () => {
         isSpeaking = true;
-        setStatus("Jarvis speaking (speak/tap to interrupt)...");
+        lastSpokenText = clean.toLowerCase();
+        lastSpokenAt = Date.now();
+        setStatus("Jarvis speaking (tap or speak to interrupt)...");
       };
       utter.onend = () => {
         isSpeaking = false;
+        lastSpokenAt = Date.now();
         setStatus(isListening ? "Listening..." : "Ready");
       };
       utter.onerror = () => {
         isSpeaking = false;
+        lastSpokenAt = Date.now();
         setStatus(isListening ? "Listening..." : "Ready");
       };
       window.speechSynthesis.speak(utter);
@@ -434,6 +484,8 @@
       const clean = safeText(text, "").trim();
       if (!clean) return;
       stopSpeech();
+      lastSpokenText = clean.toLowerCase();
+      lastSpokenAt = Date.now();
 
       const clipUrl = safeText(clipUrlInput.value, "").trim();
       if (clipUrl) {
@@ -445,6 +497,7 @@
           audio.onended = () => {
             isSpeaking = false;
             currentAudio = null;
+            lastSpokenAt = Date.now();
             setStatus(isListening ? "Listening..." : "Ready");
           };
           audio.onerror = () => {
@@ -462,9 +515,171 @@
       speakWithSynthesis(clean);
     }
 
+    function weatherCodeToText(code) {
+      const map = {
+        0: "clear sky", 1: "mainly clear", 2: "partly cloudy", 3: "overcast",
+        45: "foggy", 48: "depositing rime fog", 51: "light drizzle", 53: "moderate drizzle",
+        55: "dense drizzle", 61: "slight rain", 63: "moderate rain", 65: "heavy rain",
+        71: "slight snow", 73: "moderate snow", 75: "heavy snow", 80: "rain showers",
+        81: "moderate rain showers", 82: "violent rain showers", 95: "thunderstorm"
+      };
+      return map[code] || "variable conditions";
+    }
+
+    async function fetchWeatherReport(customPlace = "") {
+      const place = (safeText(customPlace, "").trim() || safeText(locationInput.value, "").trim() || DEFAULT_LOCATION);
+      setStatus(`Checking weather for ${place}...`);
+      try {
+        const cleanPlace = place.replace(/\b(weather|forecast|temperature|outside|today)\b/gi, "").trim() || DEFAULT_LOCATION;
+        const geoRes = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(cleanPlace)}&count=1&language=en&format=json`);
+        const geoData = await geoRes.json();
+        const hit = geoData?.results?.[0];
+        if (!hit) {
+          const msg = `Could not find weather location for ${cleanPlace}.`;
+          setBrief(msg);
+          setStatus(msg);
+          return msg;
+        }
+        const wRes = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${hit.latitude}&longitude=${hit.longitude}&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min&timezone=auto`);
+        const wData = await wRes.json();
+        const cur = wData?.current || {};
+        const maxT = wData?.daily?.temperature_2m_max?.[0];
+        const minT = wData?.daily?.temperature_2m_min?.[0];
+        const cond = weatherCodeToText(cur.weather_code);
+        const temp = cur.temperature_2m !== undefined ? `${Math.round(cur.temperature_2m)}°C` : "unknown";
+        const feels = cur.apparent_temperature !== undefined ? `${Math.round(cur.apparent_temperature)}°C` : temp;
+        const wind = cur.wind_speed_10m !== undefined ? `${Math.round(cur.wind_speed_10m)} km/h` : "";
+        const hiLo = (maxT !== undefined && minT !== undefined) ? ` High ${Math.round(maxT)}°C, low ${Math.round(minT)}°C.` : "";
+        const msg = `Weather in ${hit.name}: ${temp}, ${cond}, feels like ${feels}${wind ? `, wind ${wind}` : ""}.${hiLo}`;
+        setBrief(msg);
+        setStatus(`Weather updated for ${hit.name}`);
+        return msg;
+      } catch (_) {
+        const msg = "Unable to fetch live weather right now.";
+        setBrief(msg);
+        setStatus(msg);
+        return msg;
+      }
+    }
+
+    async function fetchNewsReport(topicQuery = "") {
+      setStatus("Fetching latest headlines...");
+      const feeds = [
+        "https://feeds.bbci.co.uk/news/uk/rss.xml",
+        "https://feeds.bbci.co.uk/news/rss.xml"
+      ];
+      for (const feedUrl of feeds) {
+        try {
+          const proxyUrl = `https://api.allorigins.win/raw?url=${encodeURIComponent(feedUrl)}`;
+          const res = await fetch(proxyUrl);
+          if (!res.ok) continue;
+          const xmlText = await res.text();
+          const parser = new DOMParser();
+          const doc = parser.parseFromString(xmlText, "text/xml");
+          const items = Array.from(doc.querySelectorAll("item"));
+          let titles = items.map(it => safeText(it.querySelector("title")?.textContent, "").trim()).filter(Boolean);
+          const cleanedTopic = safeText(topicQuery, "").replace(/\b(news|headlines|latest|what'?s|whats|the|in|about|on|for)\b/gi, "").trim().toLowerCase();
+          if (cleanedTopic) {
+            const matched = titles.filter(t => t.toLowerCase().includes(cleanedTopic));
+            if (matched.length) titles = matched;
+          }
+          const top = titles.slice(0, 3);
+          if (top.length) {
+            const msg = `Latest headlines: ${top.join(". ")}.`;
+            setBrief(msg);
+            setStatus("News headlines updated");
+            return msg;
+          }
+        } catch (_) {}
+      }
+      const fallback = "Unable to load live news headlines right now.";
+      setBrief(fallback);
+      setStatus(fallback);
+      return fallback;
+    }
+
+    async function answerQuestion(promptText) {
+      const q = safeText(promptText, "").trim();
+      if (!q) return "";
+      const lower = q.toLowerCase();
+
+      if (/\b(time|what time)\b/.test(lower)) {
+        const nowStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+        const msg = `It is currently ${nowStr}.`;
+        setBrief(msg);
+        setStatus(msg);
+        return msg;
+      }
+      if (/\b(date|what day|today'?s date)\b/.test(lower)) {
+        const dateStr = new Date().toLocaleDateString([], { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+        const msg = `Today is ${dateStr}.`;
+        setBrief(msg);
+        setStatus(msg);
+        return msg;
+      }
+      if (/\b(weather|forecast|temperature|rain|wind|cold|warm)\b/.test(lower)) {
+        const placeMatch = q.match(/\b(?:in|for)\s+([a-zA-Z\s,-]{2,40})$/i);
+        return await fetchWeatherReport(placeMatch ? placeMatch[1] : "");
+      }
+      if (/\b(news|headlines|breaking)\b/.test(lower)) {
+        return await fetchNewsReport(q);
+      }
+
+      setStatus(`Looking up: "${q}"...`);
+      try {
+        const cleanTopic = encodeURIComponent(q.replace(/^(what is|what are|who is|who are|tell me about|explain|define)\s+/i, "").trim());
+        const wikiRes = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${cleanTopic}`);
+        if (wikiRes.ok) {
+          const wiki = await wikiRes.json();
+          if (wiki && typeof wiki.extract === "string" && wiki.extract.trim()) {
+            const sentences = wiki.extract.trim().split(/(?<=[.!?])\s+/).slice(0, 2).join(" ");
+            setBrief(sentences);
+            setStatus("Answer ready");
+            return sentences;
+          }
+        }
+      } catch (_) {}
+
+      try {
+        const ddgRes = await fetch(`https://api.duckduckgo.com/?q=${encodeURIComponent(q)}&format=json&no_html=1&skip_disambig=1`);
+        if (ddgRes.ok) {
+          const ddg = await ddgRes.json();
+          const ans = safeText(ddg?.AbstractText || ddg?.Answer, "").trim();
+          if (ans) {
+            const shortAns = ans.split(/(?<=[.!?])\s+/).slice(0, 2).join(" ");
+            setBrief(shortAns);
+            setStatus("Answer ready");
+            return shortAns;
+          }
+        }
+      } catch (_) {}
+
+      const fallback = `I noted "${q}", though no direct quick summary was found.`;
+      setBrief(fallback);
+      setStatus(fallback);
+      return fallback;
+    }
+
+    function looksLikeEchoOfJarvis(phrase) {
+      const p = safeText(phrase, "").toLowerCase().replace(/[^a-z0-9\s]/g, " ").trim();
+      if (!p) return true;
+      if (isSpeaking) return true;
+      if (Date.now() - lastSpokenAt < 1800) return true;
+      if (lastSpokenText) {
+        const s = lastSpokenText.replace(/[^a-z0-9\s]/g, " ").trim();
+        if (s && (s.includes(p) || p.includes(s))) return true;
+      }
+      return false;
+    }
+
+    function isQuestionOrInfoQuery(phrase) {
+      const p = safeText(phrase, "").toLowerCase().trim();
+      return /^(what|who|where|when|why|how|tell me|weather|forecast|news|headlines|time|date)\b/.test(p) || p.includes("?");
+    }
+
     function inferCommandFromPhrase(phrase) {
       const p = safeText(phrase, "").toLowerCase().trim();
-      if (!p) return "speak";
+      if (!p) return "command";
       if (/\b(alarm|wake me|timer)\b/.test(p)) return "alarm";
       if (/\b(idle|standby|stop|quiet|cancel|shut up)\b/.test(p)) return "idle";
       if (/\b(volume|louder|softer|mute|unmute)\b/.test(p)) return "volume";
@@ -473,18 +688,15 @@
       if (/\b(wifi|wi-fi|internet)\b/.test(p)) return "wifi";
       if (/\b(lock|lock screen|sleep phone)\b/.test(p)) return "lock";
       if (/\b(camera|photo|picture|selfie)\b/.test(p)) return "camera";
-      return "speak";
+      if (isQuestionOrInfoQuery(p)) return "answer";
+      return "command";
     }
 
-    function scheduleMicRestart(delayMs = 350) {
+    function scheduleMicRestart(delayMs = 450) {
       if (restartTimer) clearTimeout(restartTimer);
       if (!wantContinuousListen) return;
       restartTimer = setTimeout(() => {
-        if (!wantContinuousListen || isListening) return;
-        if (document.hidden && bgKeepListenEl.checked) {
-          dispatchFlowAction("listen", "Background app active — keep listening", false);
-          return;
-        }
+        if (!wantContinuousListen || isListening || document.hidden) return;
         try {
           if (rec) rec.start();
         } catch (_) {}
@@ -505,21 +717,23 @@
             stopSpeech("Interrupted by your voice — listening...");
           }
         };
-        rec.onstart = () => {
-          isListening = true;
-          listenBtn.classList.add("active");
-          setStatus(wantContinuousListen ? "Listening continuously..." : "Listening...");
-        };
-        rec.onresult = (event) => {
-          if (isSpeaking) stopSpeech();
+        rec.onresult = async (event) => {
           const lastIdx = event.results.length - 1;
           const resObj = event.results[lastIdx];
           const transcript = safeText(resObj?.[0]?.transcript, "").trim();
           if (!transcript) return;
-          msgInput.value = transcript;
 
-          const cmd = autoRouteCmdsEl.checked ? inferCommandFromPhrase(transcript) : "speak";
-          if (cmd === "idle" || /\b(stop|quiet|cancel|shut up)\b/i.test(transcript)) {
+          if (looksLikeEchoOfJarvis(transcript)) {
+            return;
+          }
+
+          if (isSpeaking) {
+            stopSpeech("Interrupted by your voice.");
+          }
+
+          msgInput.value = transcript;
+          const cmd = autoRouteCmdsEl.checked ? inferCommandFromPhrase(transcript) : "command";
+          if (cmd === "idle") {
             stopSpeech("Stopped speaking.");
           }
 
@@ -528,32 +742,58 @@
             return;
           }
 
-          actionSelect.value = ["speak","listen","alarm","idle","volume","flashlight","dnd","wifi","lock","camera"].includes(cmd) ? cmd : "custom";
-          if (actionSelect.value === "custom") customActionInput.value = cmd;
-          setStatus(`Heard: "${transcript}" -> ${cmd}`);
-          dispatchFlowAction(cmd, transcript, cmd === "speak");
+          const norm = transcript.toLowerCase();
+          const now = Date.now();
+          if (norm === lastProcessedTranscript && (now - lastProcessedAt) < 2500) {
+            return;
+          }
+          lastProcessedTranscript = norm;
+          lastProcessedAt = now;
+
+          if (cmd === "answer") {
+            const reply = await answerQuestion(transcript);
+            if (reply) speakText(reply);
+            dispatchFlowAction("answer", reply || transcript, false);
+            return;
+          }
+
+          const shouldSpeakEcho = Boolean(repeatVoiceEl.checked) && cmd !== "idle";
+          const outAction = shouldSpeakEcho ? "speak" : cmd;
+
+          if (["speak","listen","alarm","idle","volume","flashlight","dnd","wifi","lock","camera"].includes(outAction)) {
+            actionSelect.value = outAction;
+            customActionInput.style.display = "none";
+          } else {
+            actionSelect.value = "custom";
+            customActionInput.style.display = "block";
+            customActionInput.value = outAction;
+          }
+
+          setStatus(`Heard: "${transcript}" -> ${outAction}`);
+          dispatchFlowAction(outAction, transcript, shouldSpeakEcho);
         };
         rec.onerror = (e) => {
           isListening = false;
           listenBtn.classList.remove("active");
           const code = safeText(e?.error, "blocked");
-          if (code === "no-speech" && wantContinuousListen) {
-            scheduleMicRestart(300);
+          if (code === "no-speech" || code === "aborted") {
+            if (wantContinuousListen && !document.hidden) {
+              scheduleMicRestart(400);
+            }
             return;
           }
-          setStatus(`Browser mic ${code} — signaling AutoFlow listen...`);
-          dispatchFlowAction("listen", "Start voice capture", false);
-          if (wantContinuousListen && bgKeepListenEl.checked) {
-            scheduleMicRestart(1200);
+          setStatus(`Browser mic ${code} — tap Listen or check mic permission`);
+          if (wantContinuousListen && !document.hidden) {
+            scheduleMicRestart(1400);
           }
         };
         rec.onend = () => {
           isListening = false;
           listenBtn.classList.remove("active");
-          if (wantContinuousListen) {
-            scheduleMicRestart(350);
+          if (wantContinuousListen && !document.hidden) {
+            scheduleMicRestart(450);
           } else if (!isSpeaking) {
-            setStatus("Ready");
+            setStatus(document.hidden ? "Background mode — listening paused by OS" : "Ready");
           }
         };
       } catch (_) {
@@ -623,7 +863,10 @@
       } else if (action === "speak") {
         setStatus(message ? `Speak: ${message}` : "Speaking...");
         if (shouldSpeak && (message || msgInput.value.trim())) {
-          speakText(message || msgInput.value.trim());
+          const textToSpeak = message || msgInput.value.trim();
+          if (textToSpeak.toLowerCase() !== lastProcessedTranscript) {
+            speakText(textToSpeak);
+          }
         }
       } else if (action === "listen") {
         setStatus(message ? `AutoFlow listen: ${message}` : "AutoFlow listening...");
@@ -632,7 +875,9 @@
         }
       } else {
         setStatus(`Flow [${action}]: ${message || "executed"}`);
-        if (shouldSpeak && message) speakText(message);
+        if (shouldSpeak && message && message.toLowerCase() !== lastProcessedTranscript) {
+          speakText(message);
+        }
       }
     }
 
@@ -674,7 +919,7 @@
     async function dispatchFlowAction(actionName, customMsg = null, speakNow = null) {
       savePrefs();
       const id = getActiveBinId();
-      const chosenAction = safeText(actionName, "speak").trim().toLowerCase() || "speak";
+      const chosenAction = safeText(actionName, "command").trim().toLowerCase() || "command";
       const rawMsg = customMsg !== null ? customMsg : msgInput.value;
       const text = safeText(rawMsg, "").trim() || (
         chosenAction === "alarm" ? "Jarvis alarm active." :
@@ -823,13 +1068,14 @@
     document.addEventListener("visibilitychange", () => {
       if (!bgKeepListenEl.checked) return;
       if (document.hidden) {
-        if (wantContinuousListen || isListening) {
-          dispatchFlowAction("listen", "App switched to background — listening active", false);
+        if (rec && isListening) {
+          try { rec.stop(); } catch (_) {}
         }
+        setStatus("Background app active — ready when you return");
       } else {
         pollBin(false);
         if (wantContinuousListen && !isListening) {
-          scheduleMicRestart(250);
+          scheduleMicRestart(300);
         }
       }
     });
@@ -862,6 +1108,21 @@
       }
     });
 
+    askBtn.addEventListener("click", async () => {
+      const reply = await answerQuestion(msgInput.value);
+      if (reply) speakText(reply);
+    });
+
+    weatherBtn.addEventListener("click", async () => {
+      const rep = await fetchWeatherReport("");
+      if (rep) speakText(rep);
+    });
+
+    newsBtn.addEventListener("click", async () => {
+      const rep = await fetchNewsReport("");
+      if (rep) speakText(rep);
+    });
+
     actionSelect.addEventListener("change", () => {
       customActionInput.style.display = actionSelect.value === "custom" ? "block" : "none";
     });
@@ -869,14 +1130,14 @@
     sendActionBtn.addEventListener("click", () => {
       stopSpeech();
       const act = actionSelect.value === "custom"
-        ? (safeText(customActionInput.value, "").trim() || "speak")
+        ? (safeText(customActionInput.value, "").trim() || "command")
         : actionSelect.value;
       dispatchFlowAction(act, msgInput.value, act === "speak");
     });
 
     document.querySelectorAll("[data-cmd]").forEach(btn => {
       btn.addEventListener("click", () => {
-        const cmd = safeText(btn.getAttribute("data-cmd"), "speak");
+        const cmd = safeText(btn.getAttribute("data-cmd"), "command");
         if (cmd === "idle") {
           stopListeningMode();
           stopSpeech("Stopped & set to idle.");
@@ -922,6 +1183,7 @@
       rateVal.textContent = (parseFloat(rateRange.value) || 0.96).toFixed(2);
       savePrefs();
     });
+    locationInput.addEventListener("change", savePrefs);
     voiceSelect.addEventListener("change", savePrefs);
     clipUrlInput.addEventListener("change", savePrefs);
     binIdInput.addEventListener("change", savePrefs);
@@ -929,6 +1191,7 @@
     autoPollEl.addEventListener("change", savePrefs);
     autoSpeakEl.addEventListener("change", savePrefs);
     autoRouteCmdsEl.addEventListener("change", savePrefs);
+    repeatVoiceEl.addEventListener("change", savePrefs);
     bgKeepListenEl.addEventListener("change", savePrefs);
 
     if ("speechSynthesis" in window) {
@@ -942,7 +1205,7 @@
 
     setInterval(() => {
       if (autoPollEl.checked) pollBin(false);
-    }, 3000);
+    }, 3500);
   </script>
 </body>
 </html>
