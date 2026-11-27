@@ -46,7 +46,7 @@
       letter-spacing: 0.2px;
       color: #8fd8ff;
       text-align: center;
-      min-height: 1.2em;
+      min-height: 1.4em;
       max-width: 410px;
       word-break: break-word;
     }
@@ -92,6 +92,7 @@
       font-size: 0.82rem;
       cursor: pointer;
       white-space: nowrap;
+      touch-action: manipulation;
     }
     button.secondary {
       background: #0d1a30;
@@ -202,6 +203,7 @@
       <label><input id="autoPoll" type="checkbox" checked /> Auto-poll JSONBin</label>
       <label><input id="autoSpeak" type="checkbox" checked /> Auto-speak new bin text</label>
       <label><input id="autoRouteCmds" type="checkbox" checked /> Parse voice to flow action</label>
+      <label><input id="bgKeepListen" type="checkbox" checked /> Keep listening across app switches</label>
     </div>
 
     <details open>
@@ -228,14 +230,14 @@
           <button id="toggleKeyBtn" class="secondary" type="button">Show</button>
         </div>
         <button id="saveApplyBtn" type="button">Save & Apply Settings</button>
-        <div class="hint">Syncs <code>action</code> + <code>message</code> with JSONBin for AutoFlow. If browser mic is blocked on local files, tapping <strong>Listen</strong> requests <code>action: "listen"</code> via AutoFlow.</div>
+        <div class="hint">Interrupts speech immediately when you speak, tap a command, or send to AutoFlow. Keeps listening active and signals AutoFlow (<code>action: "listen"</code>) if switching apps pauses browser mic.</div>
       </div>
     </details>
   </div>
 
   <script>
     const DEFAULT_BIN_ID = "6b0897be3957a11c13b514c3";
-    const STORAGE_KEY = "jarvis_mobile_prefs_v5";
+    const STORAGE_KEY = "jarvis_mobile_prefs_v7";
 
     const canvas = document.getElementById("orbCanvas");
     const ctx = canvas.getContext("2d");
@@ -251,6 +253,7 @@
     const autoPollEl = document.getElementById("autoPoll");
     const autoSpeakEl = document.getElementById("autoSpeak");
     const autoRouteCmdsEl = document.getElementById("autoRouteCmds");
+    const bgKeepListenEl = document.getElementById("bgKeepListen");
     const voiceSelect = document.getElementById("voiceSelect");
     const jarvisPresetBtn = document.getElementById("jarvisPresetBtn");
     const pitchRange = document.getElementById("pitchRange");
@@ -266,10 +269,13 @@
     let voices = [];
     let isSpeaking = false;
     let isListening = false;
+    let wantContinuousListen = false;
     let flowAction = "idle";
     let lastBinPayload = "";
     let animTime = 0;
     let currentAudio = null;
+    let savingInProgress = false;
+    let restartTimer = null;
 
     function safeText(val, fallback = "") {
       if (val === null || val === undefined) return fallback;
@@ -281,6 +287,10 @@
         try { return JSON.stringify(val); } catch (_) { return fallback; }
       }
       return fallback;
+    }
+
+    function setStatus(msg) {
+      statusEl.textContent = safeText(msg, "Ready");
     }
 
     function setFlowState(nextAction) {
@@ -308,6 +318,8 @@
     function loadPrefs() {
       try {
         const raw = localStorage.getItem(STORAGE_KEY)
+          || localStorage.getItem("jarvis_mobile_prefs_v6")
+          || localStorage.getItem("jarvis_mobile_prefs_v5")
           || localStorage.getItem("jarvis_mobile_prefs_v4")
           || localStorage.getItem("jarvis_mobile_prefs_v3")
           || localStorage.getItem("jarvis_mobile_prefs_v2")
@@ -318,8 +330,8 @@
         }
         const p = JSON.parse(raw);
         binIdInput.value = safeText(p.binId, "").trim() || DEFAULT_BIN_ID;
-        if (p.binKey) binKeyInput.value = safeText(p.binKey, "");
-        if (p.clipUrl) clipUrlInput.value = safeText(p.clipUrl, "");
+        if (p.binKey) binKeyInput.value = safeText(p.binKey, "").trim();
+        if (p.clipUrl) clipUrlInput.value = safeText(p.clipUrl, "").trim();
         if (typeof p.pitch === "number" && !Number.isNaN(p.pitch)) {
           pitchRange.value = p.pitch;
           pitchVal.textContent = p.pitch.toFixed(2);
@@ -331,6 +343,7 @@
         if (typeof p.autoPoll === "boolean") autoPollEl.checked = p.autoPoll;
         if (typeof p.autoSpeak === "boolean") autoSpeakEl.checked = p.autoSpeak;
         if (typeof p.autoRouteCmds === "boolean") autoRouteCmdsEl.checked = p.autoRouteCmds;
+        if (typeof p.bgKeepListen === "boolean") bgKeepListenEl.checked = p.bgKeepListen;
         if (p.voiceURI) voiceSelect.dataset.savedUri = safeText(p.voiceURI, "");
       } catch (_) {
         binIdInput.value = DEFAULT_BIN_ID;
@@ -340,16 +353,19 @@
     function savePrefs() {
       const normalizedBinId = getActiveBinId();
       binIdInput.value = normalizedBinId;
+      const trimmedKey = safeText(binKeyInput.value, "").trim();
+      binKeyInput.value = trimmedKey;
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify({
           binId: normalizedBinId,
-          binKey: safeText(binKeyInput.value, "").trim(),
+          binKey: trimmedKey,
           clipUrl: safeText(clipUrlInput.value, "").trim(),
           pitch: parseFloat(pitchRange.value) || 0.84,
           rate: parseFloat(rateRange.value) || 0.96,
           autoPoll: Boolean(autoPollEl.checked),
           autoSpeak: Boolean(autoSpeakEl.checked),
           autoRouteCmds: Boolean(autoRouteCmdsEl.checked),
+          bgKeepListen: Boolean(bgKeepListenEl.checked),
           voiceURI: safeText(voiceSelect.value, "")
         }));
         return true;
@@ -375,7 +391,7 @@
       });
     }
 
-    function stopSpeech() {
+    function stopSpeech(reason = "") {
       if ("speechSynthesis" in window) {
         try { window.speechSynthesis.cancel(); } catch (_) {}
       }
@@ -383,12 +399,15 @@
         try { currentAudio.pause(); currentAudio.currentTime = 0; } catch (_) {}
         currentAudio = null;
       }
-      isSpeaking = false;
+      if (isSpeaking) {
+        isSpeaking = false;
+        if (reason) setStatus(reason);
+      }
     }
 
     function speakWithSynthesis(clean) {
       if (!("speechSynthesis" in window)) {
-        statusEl.textContent = "Speech synthesis unavailable";
+        setStatus("Speech synthesis unavailable");
         return;
       }
       const utter = new SpeechSynthesisUtterance(clean);
@@ -398,15 +417,15 @@
       utter.rate = parseFloat(rateRange.value) || 0.96;
       utter.onstart = () => {
         isSpeaking = true;
-        statusEl.textContent = "Jarvis speaking...";
+        setStatus("Jarvis speaking (speak/tap to interrupt)...");
       };
       utter.onend = () => {
         isSpeaking = false;
-        statusEl.textContent = isListening ? "Listening..." : "Ready";
+        setStatus(isListening ? "Listening..." : "Ready");
       };
       utter.onerror = () => {
         isSpeaking = false;
-        statusEl.textContent = "Ready";
+        setStatus(isListening ? "Listening..." : "Ready");
       };
       window.speechSynthesis.speak(utter);
     }
@@ -422,11 +441,11 @@
           const audio = new Audio(clipUrl);
           currentAudio = audio;
           isSpeaking = true;
-          statusEl.textContent = "Playing Jarvis audio clip...";
+          setStatus("Playing Jarvis audio clip...");
           audio.onended = () => {
             isSpeaking = false;
             currentAudio = null;
-            statusEl.textContent = "Ready";
+            setStatus(isListening ? "Listening..." : "Ready");
           };
           audio.onerror = () => {
             currentAudio = null;
@@ -447,7 +466,7 @@
       const p = safeText(phrase, "").toLowerCase().trim();
       if (!p) return "speak";
       if (/\b(alarm|wake me|timer)\b/.test(p)) return "alarm";
-      if (/\b(idle|standby|stop|quiet|cancel)\b/.test(p)) return "idle";
+      if (/\b(idle|standby|stop|quiet|cancel|shut up)\b/.test(p)) return "idle";
       if (/\b(volume|louder|softer|mute|unmute)\b/.test(p)) return "volume";
       if (/\b(torch|flashlight|light)\b/.test(p)) return "flashlight";
       if (/\b(dnd|do not disturb|focus)\b/.test(p)) return "dnd";
@@ -457,58 +476,118 @@
       return "speak";
     }
 
+    function scheduleMicRestart(delayMs = 350) {
+      if (restartTimer) clearTimeout(restartTimer);
+      if (!wantContinuousListen) return;
+      restartTimer = setTimeout(() => {
+        if (!wantContinuousListen || isListening) return;
+        if (document.hidden && bgKeepListenEl.checked) {
+          dispatchFlowAction("listen", "Background app active — keep listening", false);
+          return;
+        }
+        try {
+          if (rec) rec.start();
+        } catch (_) {}
+      }, delayMs);
+    }
+
     const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
     let rec = null;
     if (SpeechRec) {
       try {
         rec = new SpeechRec();
         rec.lang = "en-GB";
-        rec.interimResults = false;
+        rec.continuous = true;
+        rec.interimResults = true;
         rec.maxAlternatives = 1;
+        rec.onspeechstart = () => {
+          if (isSpeaking) {
+            stopSpeech("Interrupted by your voice — listening...");
+          }
+        };
         rec.onstart = () => {
           isListening = true;
           listenBtn.classList.add("active");
-          statusEl.textContent = "Listening...";
+          setStatus(wantContinuousListen ? "Listening continuously..." : "Listening...");
         };
         rec.onresult = (event) => {
-          const transcript = safeText(event.results?.[0]?.[0]?.transcript, "").trim();
+          if (isSpeaking) stopSpeech();
+          const lastIdx = event.results.length - 1;
+          const resObj = event.results[lastIdx];
+          const transcript = safeText(resObj?.[0]?.transcript, "").trim();
           if (!transcript) return;
           msgInput.value = transcript;
+
           const cmd = autoRouteCmdsEl.checked ? inferCommandFromPhrase(transcript) : "speak";
+          if (cmd === "idle" || /\b(stop|quiet|cancel|shut up)\b/i.test(transcript)) {
+            stopSpeech("Stopped speaking.");
+          }
+
+          if (!resObj.isFinal) {
+            setStatus(`Hearing: "${transcript}"...`);
+            return;
+          }
+
           actionSelect.value = ["speak","listen","alarm","idle","volume","flashlight","dnd","wifi","lock","camera"].includes(cmd) ? cmd : "custom";
           if (actionSelect.value === "custom") customActionInput.value = cmd;
-          statusEl.textContent = `Heard: "${transcript}" -> ${cmd}`;
+          setStatus(`Heard: "${transcript}" -> ${cmd}`);
           dispatchFlowAction(cmd, transcript, cmd === "speak");
         };
         rec.onerror = (e) => {
           isListening = false;
           listenBtn.classList.remove("active");
           const code = safeText(e?.error, "blocked");
-          statusEl.textContent = `Browser mic ${code} — triggering AutoFlow listen...`;
-          dispatchFlowAction("listen", "Start voice capture");
+          if (code === "no-speech" && wantContinuousListen) {
+            scheduleMicRestart(300);
+            return;
+          }
+          setStatus(`Browser mic ${code} — signaling AutoFlow listen...`);
+          dispatchFlowAction("listen", "Start voice capture", false);
+          if (wantContinuousListen && bgKeepListenEl.checked) {
+            scheduleMicRestart(1200);
+          }
         };
         rec.onend = () => {
           isListening = false;
           listenBtn.classList.remove("active");
-          if (!isSpeaking) statusEl.textContent = "Ready";
+          if (wantContinuousListen) {
+            scheduleMicRestart(350);
+          } else if (!isSpeaking) {
+            setStatus("Ready");
+          }
         };
       } catch (_) {
         rec = null;
       }
     }
 
-    function startListening() {
+    function stopListeningMode() {
+      wantContinuousListen = false;
+      if (restartTimer) {
+        clearTimeout(restartTimer);
+        restartTimer = null;
+      }
+      if (rec && isListening) {
+        try { rec.stop(); } catch (_) {}
+      }
+      isListening = false;
+      listenBtn.classList.remove("active");
+    }
+
+    function startListening(continuous = true) {
+      stopSpeech();
+      wantContinuousListen = continuous;
       if (!rec || window.location.protocol === "file:" || window.location.protocol === "content:") {
-        statusEl.textContent = "Triggering AutoFlow voice capture...";
-        dispatchFlowAction("listen", "Start voice capture");
+        setStatus("Triggering AutoFlow voice capture...");
+        dispatchFlowAction("listen", "Start voice capture", false);
         return;
       }
+      if (isListening) return;
       try {
-        stopSpeech();
         rec.start();
       } catch (_) {
-        statusEl.textContent = "Triggering AutoFlow voice capture...";
-        dispatchFlowAction("listen", "Start voice capture");
+        setStatus("Triggering AutoFlow voice capture...");
+        dispatchFlowAction("listen", "Start voice capture", false);
       }
     }
 
@@ -537,20 +616,22 @@
       if (message) msgInput.value = message;
 
       if (action === "alarm") {
-        statusEl.textContent = `Flow ALARM: ${message || "Alert triggered"}`;
+        setStatus(`Flow ALARM: ${message || "Alert triggered"}`);
         if (shouldSpeak) speakText(message || "Alarm triggered.");
       } else if (action === "idle") {
-        stopSpeech();
-        statusEl.textContent = message ? `Idle: ${message}` : "Standby (idle)";
+        stopSpeech(message ? `Idle: ${message}` : "Standby (idle)");
       } else if (action === "speak") {
-        statusEl.textContent = message ? `Speak: ${message}` : "Speaking...";
+        setStatus(message ? `Speak: ${message}` : "Speaking...");
         if (shouldSpeak && (message || msgInput.value.trim())) {
           speakText(message || msgInput.value.trim());
         }
       } else if (action === "listen") {
-        statusEl.textContent = message ? `AutoFlow listen: ${message}` : "AutoFlow listening...";
+        setStatus(message ? `AutoFlow listen: ${message}` : "AutoFlow listening...");
+        if (!isListening && !document.hidden) {
+          startListening(true);
+        }
       } else {
-        statusEl.textContent = `Flow [${action}]: ${message || "executed"}`;
+        setStatus(`Flow [${action}]: ${message || "executed"}`);
         if (shouldSpeak && message) speakText(message);
       }
     }
@@ -558,8 +639,8 @@
     async function pollBin(manual = false) {
       const id = getActiveBinId();
       if (!id) {
-        if (manual) statusEl.textContent = "Enter a JSONBin ID first";
-        return;
+        if (manual) setStatus("Enter a JSONBin ID first");
+        return false;
       }
       try {
         const res = await fetch(`https://api.jsonbin.io/v3/b/${encodeURIComponent(id)}/latest`, {
@@ -567,8 +648,8 @@
           cache: "no-store"
         });
         if (!res.ok) {
-          statusEl.textContent = `Bin HTTP ${res.status} (check key/bin ID)`;
-          return;
+          setStatus(`Saved locally — Bin HTTP ${res.status} (check key/bin ID)`);
+          return false;
         }
         const data = await res.json();
         const recordObj = (data && typeof data === "object" && "record" in data) ? data.record : data;
@@ -581,10 +662,12 @@
           lastBinPayload = serialized;
           await applyFlowPayload(parsed.action, parsed.message, !firstLoad && autoSpeakEl.checked);
         } else if (manual) {
-          statusEl.textContent = `Bin synced [${parsed.action}]: ${parsed.message || "no text"}`;
+          setStatus(`Saved & synced [${parsed.action}]: ${parsed.message || "no text"}`);
         }
+        return true;
       } catch (_) {
-        statusEl.textContent = "Bin fetch failed (check key/network)";
+        setStatus("Saved locally — Bin fetch failed (check key/network)");
+        return false;
       }
     }
 
@@ -600,16 +683,18 @@
         `Executing ${chosenAction}.`
       );
 
+      if (chosenAction !== "speak") {
+        stopSpeech();
+      }
+
       const shouldSpeakNow = speakNow !== null ? speakNow : (chosenAction === "speak");
       if (shouldSpeakNow) {
         speakText(text);
-      } else if (chosenAction === "idle") {
-        stopSpeech();
       }
 
       if (!id) {
         setFlowState(chosenAction);
-        statusEl.textContent = `Local state -> ${chosenAction}`;
+        setStatus(`Local state -> ${chosenAction}`);
         return;
       }
 
@@ -618,6 +703,7 @@
           action: chosenAction,
           command: chosenAction,
           message: text,
+          background: Boolean(document.hidden),
           source: "jarvis-mobile",
           updatedAt: new Date().toISOString()
         };
@@ -629,13 +715,30 @@
         if (res.ok) {
           lastBinPayload = JSON.stringify(payload);
           setFlowState(chosenAction);
-          statusEl.textContent = `AutoFlow [${chosenAction}]: "${text}"`;
+          setStatus(`AutoFlow [${chosenAction}]: "${text}"`);
         } else {
-          statusEl.textContent = `AutoFlow HTTP ${res.status} (check key/bin ID)`;
+          setStatus(`AutoFlow HTTP ${res.status} (check key/bin ID)`);
         }
       } catch (_) {
-        statusEl.textContent = "AutoFlow send failed (check key/network)";
+        setStatus("AutoFlow send failed (check key/network)");
       }
+    }
+
+    async function handleSaveAndApply() {
+      if (savingInProgress) return;
+      savingInProgress = true;
+      saveApplyBtn.textContent = "Saving & Syncing...";
+      const ok = savePrefs();
+      lastBinPayload = "";
+      setStatus(ok ? "Settings saved & applied — syncing bin..." : "Could not save settings to storage");
+      const synced = await pollBin(true);
+      if (ok && synced) {
+        setStatus(`Settings saved, applied & synced [${flowAction}]`);
+      } else if (ok && !synced && safeText(binKeyInput.value, "").trim() === "") {
+        setStatus("Settings saved & applied locally (paste JSONBin key to sync private bin)");
+      }
+      saveApplyBtn.textContent = "Save & Apply Settings";
+      savingInProgress = false;
     }
 
     function drawOrb() {
@@ -717,20 +820,54 @@
       requestAnimationFrame(drawOrb);
     }
 
-    canvas.addEventListener("click", () => {
-      if (isListening && rec) {
-        try { rec.stop(); } catch (_) {}
+    document.addEventListener("visibilitychange", () => {
+      if (!bgKeepListenEl.checked) return;
+      if (document.hidden) {
+        if (wantContinuousListen || isListening) {
+          dispatchFlowAction("listen", "App switched to background — listening active", false);
+        }
       } else {
-        startListening();
+        pollBin(false);
+        if (wantContinuousListen && !isListening) {
+          scheduleMicRestart(250);
+        }
       }
     });
-    listenBtn.addEventListener("click", startListening);
+
+    canvas.addEventListener("click", () => {
+      if (isSpeaking) {
+        stopSpeech("Interrupted — listening...");
+        startListening(true);
+        return;
+      }
+      if (wantContinuousListen || isListening) {
+        stopListeningMode();
+        setStatus("Listening stopped.");
+      } else {
+        startListening(true);
+      }
+    });
+
+    listenBtn.addEventListener("click", () => {
+      if (isSpeaking) {
+        stopSpeech("Interrupted — listening...");
+        startListening(true);
+        return;
+      }
+      if (wantContinuousListen || isListening) {
+        stopListeningMode();
+        setStatus("Listening stopped.");
+      } else {
+        startListening(true);
+      }
+    });
 
     actionSelect.addEventListener("change", () => {
       customActionInput.style.display = actionSelect.value === "custom" ? "block" : "none";
     });
 
     sendActionBtn.addEventListener("click", () => {
+      stopSpeech();
       const act = actionSelect.value === "custom"
         ? (safeText(customActionInput.value, "").trim() || "speak")
         : actionSelect.value;
@@ -740,6 +877,12 @@
     document.querySelectorAll("[data-cmd]").forEach(btn => {
       btn.addEventListener("click", () => {
         const cmd = safeText(btn.getAttribute("data-cmd"), "speak");
+        if (cmd === "idle") {
+          stopListeningMode();
+          stopSpeech("Stopped & set to idle.");
+        } else {
+          stopSpeech();
+        }
         dispatchFlowAction(cmd, msgInput.value, false);
       });
     });
@@ -769,12 +912,7 @@
       toggleKeyBtn.textContent = isPwd ? "Hide" : "Show";
     });
 
-    saveApplyBtn.addEventListener("click", async () => {
-      const ok = savePrefs();
-      lastBinPayload = "";
-      statusEl.textContent = ok ? "Settings saved — syncing bin..." : "Could not save settings";
-      await pollBin(true);
-    });
+    saveApplyBtn.addEventListener("click", handleSaveAndApply);
 
     pitchRange.addEventListener("input", () => {
       pitchVal.textContent = (parseFloat(pitchRange.value) || 0.84).toFixed(2);
@@ -791,6 +929,7 @@
     autoPollEl.addEventListener("change", savePrefs);
     autoSpeakEl.addEventListener("change", savePrefs);
     autoRouteCmdsEl.addEventListener("change", savePrefs);
+    bgKeepListenEl.addEventListener("change", savePrefs);
 
     if ("speechSynthesis" in window) {
       populateVoices();
@@ -803,7 +942,7 @@
 
     setInterval(() => {
       if (autoPollEl.checked) pollBin(false);
-    }, 4000);
+    }, 3000);
   </script>
 </body>
 </html>
